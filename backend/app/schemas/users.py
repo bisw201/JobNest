@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, EmailStr, model_validator
 from datetime import datetime
+from typing import Literal
 
 class UserCreate(BaseModel):
     name : str = Field(
@@ -17,6 +18,13 @@ class UserCreate(BaseModel):
         max_length=128,
         description="Account Password of minimum 8 characters."
     )
+
+    role : Literal["candidate", "employer"] = "candidate"
+
+
+class UserRoleUpdate(BaseModel):
+    role : Literal["candidate", "employer"]
+
 
 
 class UserUpdate(BaseModel):
@@ -45,3 +53,12 @@ class UserResponse(BaseModel):
     created_at : datetime
     
     model_config = ConfigDict(from_attributes=True)
+
+class UserLogin(BaseModel):
+    email : EmailStr
+    password : str
+
+class Token(BaseModel):
+    access_token : str
+    token_type : str
+    

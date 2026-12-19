@@ -1,145 +1,238 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
-from app.schemas.candidate import CandidateProfileCreate, CandidateProfileUpdate, CandidateProfileResponse
-from app.database.session import get_db
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from app.models import User, CandidateProfile
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.database.session import get_db
+from app.models import User, CandidateProfile
+from app.schemas.candidate import (
+    CandidateProfileCreate,
+    CandidateProfileUpdate,
+    CandidateProfileResponse,
+)
+from app.core.dependencies import get_current_user, require_role
 
 
-router = APIRouter(prefix="/candidate", tags=["candidate"])
+router = APIRouter(prefix="/candidate", tags=["Candidate"])
 
 
-@router.post("/profile", response_model=CandidateProfileResponse, status_code=201)
-def Creating_Profile(profile_data : CandidateProfileCreate,user_id : int = Query(..., description="Id of the registered user"), db : Session = Depends(get_db)):
+# -------------------------------------------------
+# CREATE CANDIDATE PROFILE
+# -------------------------------------------------
+
+@router.post(
+    "/profile",
+    response_model=CandidateProfileResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_candidate_profile(
+    profile_data: CandidateProfileCreate,
+    user_id: int = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Only the account owner or an admin can create the profile.
+    if current_user.id != user_id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot create a profile for another user",
+        )
+
     user = db.get(User, user_id)
 
     if user is None:
         raise HTTPException(
-            status_code=404,
-            detail="User Not Found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User Not Found",
         )
 
-    existing_profile = db.get(CandidateProfile, user.id)
+    if user.role != "candidate":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only candidate accounts can have candidate profiles",
+        )
+
+    existing_profile = db.get(CandidateProfile, user_id)
 
     if existing_profile is not None:
         raise HTTPException(
-            status_code=409,
-            detail="Candidate Profile Already Exists"
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Candidate Profile Already Exists",
         )
 
     new_profile = CandidateProfile(
-        user_id = user_id,
-        **profile_data.model_dump(exclude_unset=True)
+        user_id=user_id,
+        **profile_data.model_dump(exclude_unset=True),
     )
 
-    db.add(new_profile)   
-
     try:
+        db.add(new_profile)
         db.commit()
-
         db.refresh(new_profile)
 
     except IntegrityError:
         db.rollback()
-
         raise HTTPException(
-            status_code=409,
-            detail="Candidate data already exists"
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Candidate data already exists",
         )
 
     except SQLAlchemyError:
         db.rollback()
-
         raise HTTPException(
-            status_code=500,
-            detail="Error Occured during candidate profile creation"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error Occurred during candidate profile creation",
         )
 
     return new_profile
 
 
-@router.get("/", response_model=list[CandidateProfileResponse], summary="Get Canditate Profile", status_code= 200)
-def get_all_candidate(db : Session = Depends(get_db)):
-    try:
+# -------------------------------------------------
+# GET ALL CANDIDATE PROFILES (ADMIN ONLY)
+# -------------------------------------------------
 
-        candidate_data = db.scalars(select(CandidateProfile)).all()
+@router.get(
+    "/",
+    response_model=list[CandidateProfileResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_all_candidate_profiles(
+    current_user: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    try:
+        candidate_data = db.scalars(
+            select(CandidateProfile)
+        ).all()
 
         return candidate_data
 
     except SQLAlchemyError:
-
         raise HTTPException(
-            status_code=500,
-            detail="Error Occured During Candidate Data Fetching"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error Occurred During Candidate Data Fetching",
         )
 
 
+# -------------------------------------------------
+# GET CANDIDATE PROFILE BY USER ID
+# -------------------------------------------------
 
-@router.get("/{user_id}", response_model=CandidateProfileResponse, summary="Get Candidate Profile By User Id", status_code=200)
-def get_candidate(user_id : int, db : Session = Depends(get_db)):
+@router.get(
+    "/{user_id}",
+    response_model=CandidateProfileResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_candidate_profile(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.id != user_id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot access another user's candidate profile",
+        )
+
     try:
-
         candidate_data = db.get(CandidateProfile, user_id)
 
         if candidate_data is None:
             raise HTTPException(
-                status_code=404,
-                detail="Candidate Data Does not Exist"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Candidate Data Does not Exist",
             )
 
         return candidate_data
 
     except SQLAlchemyError:
         raise HTTPException(
-            status_code=500,
-            detail="Error Occured During Candidate Data Fetching."
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error Occurred During Candidate Data Fetching",
         )
 
 
-@router.patch("/profile/{user_id}", response_model=CandidateProfileResponse, summary="Update candidate profile", status_code=200)
-def Update_profile(user_id : int, candidate_data : CandidateProfileUpdate, db : Session = Depends(get_db)):
+# -------------------------------------------------
+# UPDATE CANDIDATE PROFILE
+# -------------------------------------------------
+
+@router.patch(
+    "/profile/{user_id}",
+    response_model=CandidateProfileResponse,
+    status_code=status.HTTP_200_OK,
+)
+def update_candidate_profile(
+    user_id: int,
+    candidate_data: CandidateProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.id != user_id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot update another user's candidate profile",
+        )
+
     try:
         candidate = db.get(CandidateProfile, user_id)
 
         if candidate is None:
             raise HTTPException(
-                status_code=404,
-                detail="Candidate Profile Does not exist"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Candidate Profile Does not exist",
             )
 
         update_data = candidate_data.model_dump(exclude_unset=True)
 
         for field, value in update_data.items():
-            setattr(candidate,field,value)
+            setattr(candidate, field, value)
 
         db.commit()
         db.refresh(candidate)
 
+        return candidate
+
     except SQLAlchemyError:
         db.rollback()
-
         raise HTTPException(
-            status_code=500,
-            detail="Error Occured During Profile Updation"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error Occurred During Profile Updation",
         )
 
-    return candidate
 
+# -------------------------------------------------
+# DELETE CANDIDATE PROFILE
+# -------------------------------------------------
 
-@router.delete("/profile/{user_id}", response_model=CandidateProfileResponse, summary="Delete Candidate Profile", status_code=200)
-def Delete_profile(user_id : int, db : Session = Depends(get_db)):
+@router.delete(
+    "/profile/{user_id}",
+    response_model=CandidateProfileResponse,
+    status_code=status.HTTP_200_OK,
+)
+def delete_candidate_profile(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.id != user_id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot delete another user's candidate profile",
+        )
+
     try:
-
         candidate = db.get(CandidateProfile, user_id)
 
         if candidate is None:
             raise HTTPException(
-                status_code=404,
-                detail="Candidate Profile Not Found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Candidate Profile Not Found",
             )
 
-        deleted_candidate = CandidateProfileResponse.model_validate(candidate)
+        deleted_candidate = CandidateProfileResponse.model_validate(
+            candidate
+        )
 
         db.delete(candidate)
         db.commit()
@@ -148,12 +241,7 @@ def Delete_profile(user_id : int, db : Session = Depends(get_db)):
 
     except SQLAlchemyError:
         db.rollback()
-
         raise HTTPException(
-            status_code=500,
-            detail="Error Occoured During Candidate Deletion"
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error Occurred During Candidate Deletion",
         )
-
-    
-    
-        
