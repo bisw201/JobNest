@@ -60,7 +60,16 @@ class User(Base):
         server_default=func.now()
     )
 
+    # One-to-one relationship with CandidateProfile
     candidate_profile: Mapped["CandidateProfile | None"] = relationship(
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan"
+    )
+
+    
+    # One-to-one relationship with EmployerProfile
+    employer_profile: Mapped["EmployerProfile | None"] = relationship(
         back_populates="user",
         uselist=False,
         cascade="all, delete-orphan"
