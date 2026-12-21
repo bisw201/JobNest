@@ -78,3 +78,8 @@ class EmployerProfile(Base):
     user: Mapped["User"] = relationship(
         back_populates="employer_profile"
     )
+
+    job_postings: Mapped[list["JobPosting"]] = relationship(
+        back_populates="employer",
+        cascade="all, delete-orphan"
+    )

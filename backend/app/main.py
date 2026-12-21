@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.routers import candidate, users, employer
+from app.routers import candidate, users, employer, job_posting
 
 
 app = FastAPI(
@@ -24,6 +24,10 @@ app.include_router(
     prefix="/api/v1",
 )
 
+app.include_router(
+    job_posting.router,
+    prefix="/api/v1",
+)
 
 @app.get("/")
 def home():
