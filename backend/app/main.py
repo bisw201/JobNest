@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.routers import candidate, users, employer, job_posting, job_application, saved_job
+from app.routers import candidate, users, employer, job_posting, job_application, saved_job, notification
 
 app = FastAPI(
     title="Jobnest",
@@ -36,6 +36,11 @@ app.include_router(
 app.include_router(
     saved_job.router,
     prefix="/api/v1",
+)
+
+app.include_router(
+    notification.router,
+    prefix="/api/v1"
 )
 
 @app.get("/")
