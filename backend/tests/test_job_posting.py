@@ -471,7 +471,6 @@ def test_public_can_get_all_published_jobs(client, db_session):
         "job-public-admin@example.com",
     )
 
-    # Publish the job using the admin API.
     publish_response = client.patch(
         f"{BASE}/jobs/{job_id}",
         json={"status": "published"},
@@ -483,7 +482,13 @@ def test_public_can_get_all_published_jobs(client, db_session):
     response = client.get(f"{BASE}/jobs/")
 
     assert response.status_code == 200
-    assert any(item["id"] == job_id for item in response.json())
+
+    data = response.json()
+
+    assert data["total"] >= 1
+    assert data["page"] == 1
+    assert data["page_size"] == 10
+    assert any(item["id"] == job_id for item in data["items"])
 
 
 def test_public_job_list_does_not_show_draft_jobs(client):
@@ -499,9 +504,12 @@ def test_public_job_list_does_not_show_draft_jobs(client):
     response = client.get(f"{BASE}/jobs/")
 
     assert response.status_code == 200
+
+    data = response.json()
+
     assert all(
         item["id"] != job.json()["id"]
-        for item in response.json()
+        for item in data["items"]
     )
 
 

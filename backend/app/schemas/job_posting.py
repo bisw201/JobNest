@@ -243,3 +243,12 @@ class JobPostingResponse(BaseModel):
 
 class AdminJobStatusUpdate(BaseModel):
     status: Literal["published", "closed"]
+
+
+
+class PaginatedJobResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    items: list[JobPostingResponse]
