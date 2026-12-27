@@ -116,6 +116,11 @@ class JobPosting(Base):
         onupdate=func.now(),
     )
 
+    applications: Mapped[list["JobApplication"]] = relationship(
+        back_populates="job",
+        cascade="all, delete-orphan",
+    )
+
     employer: Mapped["EmployerProfile"] = relationship(
         back_populates="job_postings"
     )
