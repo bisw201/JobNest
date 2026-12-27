@@ -125,6 +125,10 @@ class JobPosting(Base):
         back_populates="job_postings"
     )
 
+    saved_by: Mapped[list["SavedJob"]] = relationship(
+        back_populates="job",
+        cascade="all, delete-orphan",
+    )
 
 
 

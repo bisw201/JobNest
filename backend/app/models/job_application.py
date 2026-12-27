@@ -35,7 +35,7 @@ class JobApplication(Base):
     id: Mapped[int] = mapped_column(
         Integer,
         primary_key=True,
-        index=True,
+        
     )
 
     candidate_id: Mapped[int] = mapped_column(

@@ -94,3 +94,8 @@ class CandidateProfile(Base):
         back_populates="candidate",
         cascade="all, delete-orphan",
     )
+
+    saved_jobs: Mapped[list["SavedJob"]] = relationship(
+        back_populates="candidate",
+        cascade="all, delete-orphan",
+    )
