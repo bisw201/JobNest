@@ -1,6 +1,6 @@
 
 from datetime import date, datetime
-
+from typing import Literal
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -239,3 +239,7 @@ class JobPostingResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class AdminJobStatusUpdate(BaseModel):
+    status: Literal["published", "closed"]

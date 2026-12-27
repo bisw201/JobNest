@@ -327,3 +327,150 @@ def test_admin_endpoints_require_authentication(client):
     response = client.get(f"{BASE}/admin/users")
 
     assert response.status_code == 401
+
+
+
+# --------------------------------------------------
+# ADMIN JOB MODERATION
+# --------------------------------------------------
+
+def test_admin_can_publish_draft_job(client, db_session):
+    _, admin_token = create_admin(
+        client, db_session, "moderate-publish-admin@example.com"
+    )
+
+    _, employer_token = create_employer(
+        client, "moderate-publish-employer@example.com"
+    )
+
+    job_id = create_job(client, employer_token)
+
+    job = db_session.get(JobPosting, job_id)
+    assert job.status == "draft"
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/{job_id}/status",
+        json={"status": "published"},
+        headers=headers(admin_token),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "published"
+
+    db_session.refresh(job)
+    assert job.status == "published"
+
+
+def test_admin_can_close_published_job(client, db_session):
+    _, admin_token = create_admin(
+        client, db_session, "moderate-close-admin@example.com"
+    )
+
+    _, employer_token = create_employer(
+        client, "moderate-close-employer@example.com"
+    )
+
+    job_id = create_job(client, employer_token)
+
+    job = db_session.get(JobPosting, job_id)
+    job.status = "published"
+    db_session.commit()
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/{job_id}/status",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "closed"
+
+
+def test_admin_can_reopen_closed_job(client, db_session):
+    _, admin_token = create_admin(
+        client, db_session, "moderate-reopen-admin@example.com"
+    )
+
+    _, employer_token = create_employer(
+        client, "moderate-reopen-employer@example.com"
+    )
+
+    job_id = create_job(client, employer_token)
+
+    job = db_session.get(JobPosting, job_id)
+    job.status = "closed"
+    db_session.commit()
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/{job_id}/status",
+        json={"status": "published"},
+        headers=headers(admin_token),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "published"
+
+
+def test_admin_cannot_close_draft_job(client, db_session):
+    _, admin_token = create_admin(
+        client, db_session, "moderate-invalid-admin@example.com"
+    )
+
+    _, employer_token = create_employer(
+        client, "moderate-invalid-employer@example.com"
+    )
+
+    job_id = create_job(client, employer_token)
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/{job_id}/status",
+        json={"status": "closed"},
+        headers=headers(admin_token),
+    )
+
+    assert response.status_code == 409
+
+    job = db_session.get(JobPosting, job_id)
+    assert job.status == "draft"
+
+
+def test_admin_moderation_job_not_found(client, db_session):
+    _, admin_token = create_admin(
+        client, db_session, "moderate-missing-admin@example.com"
+    )
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/999999/status",
+        json={"status": "published"},
+        headers=headers(admin_token),
+    )
+
+    assert response.status_code == 404
+
+
+def test_non_admin_cannot_moderate_job(client, db_session):
+    _, candidate_token = create_candidate(
+        client, "moderate-denied-candidate@example.com"
+    )
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/1/status",
+        json={"status": "published"},
+        headers=headers(candidate_token),
+    )
+
+    assert response.status_code == 403
+
+
+def test_invalid_moderation_status_returns_422(client, db_session):
+    _, admin_token = create_admin(
+        client, db_session, "moderate-invalid-status-admin@example.com"
+    )
+
+    response = client.patch(
+        f"{BASE}/admin/jobs/1/status",
+        json={"status": "rejected"},
+        headers=headers(admin_token),
+    )
+
+    assert response.status_code == 422

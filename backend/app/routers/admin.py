@@ -9,7 +9,7 @@ from app.database.session import get_db
 from app.models.users import User
 from app.models.job_posting import JobPosting
 from app.schemas.users import UserResponse
-from app.schemas.job_posting import JobPostingResponse
+from app.schemas.job_posting import JobPostingResponse, AdminJobStatusUpdate
 
 
 router = APIRouter(
@@ -192,4 +192,57 @@ def delete_job(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Database error while deleting job posting.",
+        )
+
+
+
+@router.patch(
+    "/jobs/{job_id}/status",
+    response_model=JobPostingResponse,
+)
+def moderate_job(
+    job_id: int,
+    status_data: AdminJobStatusUpdate,
+    current_user: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    job = db.get(JobPosting, job_id)
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found.",
+        )
+
+    new_status = status_data.status
+    current_status = job.status
+
+    # Repeating the current status is safe and idempotent.
+    if current_status == new_status:
+        return job
+
+    allowed_transitions = {
+        "draft": {"published"},
+        "published": {"closed"},
+        "closed": {"published"},
+    }
+
+    if new_status not in allowed_transitions.get(current_status, set()):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot change job status from '{current_status}' to '{new_status}'.",
+        )
+
+    try:
+        job.status = new_status
+        db.commit()
+        db.refresh(job)
+
+        return job
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error while moderating job.",
         )
