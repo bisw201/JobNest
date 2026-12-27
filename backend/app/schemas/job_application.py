@@ -1,4 +1,4 @@
-
+from typing import Literal
 from datetime import datetime
 
 from pydantic import (
@@ -63,3 +63,13 @@ class JobApplicationResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class JobApplicationStatusUpdate(BaseModel):
+    status: Literal[
+        "pending",
+        "reviewing",
+        "shortlisted",
+        "rejected",
+        "accepted",
+    ]
