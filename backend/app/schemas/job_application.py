@@ -1,3 +1,4 @@
+
 from typing import Literal
 from datetime import datetime
 
@@ -73,3 +74,32 @@ class JobApplicationStatusUpdate(BaseModel):
         "rejected",
         "accepted",
     ]
+
+
+class EmployerApplicationResponse(BaseModel):
+    id: int
+    candidate_id: int
+    job_id: int
+
+    job_title: str
+
+    candidate_name: str
+    candidate_email: str
+
+    candidate_headline: str | None
+    candidate_location: str | None
+    candidate_bio: str | None
+    candidate_skills: list[str] | None
+    candidate_experience_years: int | None
+
+    candidate_resume_url: str | None
+    candidate_linkedin_url: str | None
+    candidate_github_url: str | None
+    candidate_portfolio_url: str | None
+
+    cover_letter: str | None
+    resume_url: str | None
+
+    status: str
+    applied_at: datetime
+    updated_at: datetime

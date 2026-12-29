@@ -15,6 +15,7 @@ from app.schemas.job_application import (
     JobApplicationCreate,
     JobApplicationResponse,
     JobApplicationStatusUpdate,
+    EmployerApplicationResponse,
 )
 
 router = APIRouter(
@@ -22,6 +23,10 @@ router = APIRouter(
     tags=["Job Applications"],
 )
 
+
+# --------------------------------------------------
+# Apply for a job
+# --------------------------------------------------
 
 @router.post(
     "/{job_id}",
@@ -114,6 +119,138 @@ def apply_for_job(
         )
 
 
+# --------------------------------------------------
+# Get candidate's own applications
+# --------------------------------------------------
+
+@router.get(
+    "/my-applications",
+    response_model=list[JobApplicationResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_my_applications(
+    current_user: User = Depends(require_role("candidate")),
+    db: Session = Depends(get_db),
+):
+    try:
+        applications = db.scalars(
+            select(JobApplication)
+            .where(
+                JobApplication.candidate_id == current_user.id
+            )
+            .order_by(JobApplication.applied_at.desc())
+        ).all()
+
+        return applications
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error while fetching applications.",
+        )
+
+
+# --------------------------------------------------
+# Get applications received by an employer
+# --------------------------------------------------
+
+@router.get(
+    "/received",
+    response_model=list[EmployerApplicationResponse],
+    status_code=status.HTTP_200_OK,
+)
+def get_received_applications(
+    current_user: User = Depends(require_role("employer")),
+    db: Session = Depends(get_db),
+):
+    try:
+        results = db.execute(
+            select(
+                JobApplication,
+                JobPosting.title.label("job_title"),
+                User.name.label("candidate_name"),
+                User.email.label("candidate_email"),
+                CandidateProfile.headline,
+                CandidateProfile.location,
+                CandidateProfile.bio,
+                CandidateProfile.skills,
+                CandidateProfile.experience_years,
+                CandidateProfile.resume_url.label(
+                    "candidate_resume_url"
+                ),
+                CandidateProfile.linkedin_url,
+                CandidateProfile.github_url,
+                CandidateProfile.portfolio_url,
+            )
+            .join(
+                JobPosting,
+                JobApplication.job_id == JobPosting.id,
+            )
+            .join(
+                User,
+                JobApplication.candidate_id == User.id,
+            )
+            .outerjoin(
+                CandidateProfile,
+                CandidateProfile.user_id == User.id,
+            )
+            .where(
+                JobPosting.employer_id == current_user.id
+            )
+            .order_by(
+                JobApplication.applied_at.desc()
+            )
+        ).all()
+
+        applications = []
+
+        for row in results:
+            application = row[0]
+
+            applications.append(
+                EmployerApplicationResponse(
+                    id=application.id,
+                    candidate_id=application.candidate_id,
+                    job_id=application.job_id,
+
+                    job_title=row.job_title,
+
+                    candidate_name=row.candidate_name,
+                    candidate_email=row.candidate_email,
+
+                    candidate_headline=row.headline,
+                    candidate_location=row.location,
+                    candidate_bio=row.bio,
+                    candidate_skills=row.skills,
+                    candidate_experience_years=row.experience_years,
+
+                    candidate_resume_url=row.candidate_resume_url,
+                    candidate_linkedin_url=row.linkedin_url,
+                    candidate_github_url=row.github_url,
+                    candidate_portfolio_url=row.portfolio_url,
+
+                    cover_letter=application.cover_letter,
+                    resume_url=application.resume_url,
+
+                    status=application.status,
+                    applied_at=application.applied_at,
+                    updated_at=application.updated_at,
+                )
+            )
+
+        return applications
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error while fetching received applications.",
+        )
+
+
+# --------------------------------------------------
+# Update application status
+# --------------------------------------------------
+
 @router.patch(
     "/{application_id}/status",
     response_model=JobApplicationResponse,
@@ -125,7 +262,6 @@ def update_application_status(
     current_user: User = Depends(require_role("employer")),
     db: Session = Depends(get_db),
 ):
-    # Find the application and its associated job.
     application = db.scalar(
         select(JobApplication)
         .join(
@@ -147,7 +283,6 @@ def update_application_status(
     new_status = status_data.status
     old_status = application.status
 
-    # Avoid generating duplicate notifications for unchanged status.
     if old_status == new_status:
         return application
 
@@ -202,7 +337,6 @@ def update_application_status(
 
         db.add(notification)
 
-        # Commit the application update and notification together.
         db.commit()
         db.refresh(application)
 
